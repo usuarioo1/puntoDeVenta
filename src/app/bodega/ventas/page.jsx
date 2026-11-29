@@ -3,6 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import axios from "axios";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { useAuth } from "@/context/AuthContext";
 
 const formatDate = (date) => {
     const d = new Date(date);
@@ -43,6 +44,8 @@ const getUniqueValues = (items, selector) => (
 );
 
 function VentasListadoContent() {
+    const { user } = useAuth();
+    const esAdmin = user?.role === 'admin';
     const [ventas, setVentas] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -243,13 +246,15 @@ function VentasListadoContent() {
                                                                     >
                                                                         {detalleExpandido ? 'Ocultar detalle' : 'Ver detalle'}
                                                                     </button>
-                                                                    <button
-                                                                        onClick={() => eliminarVenta(venta._id)}
-                                                                        className="bg-red-500 hover:bg-red-700 text-white text-sm px-3 py-1 rounded transition-colors"
-                                                                        title="Eliminar venta"
-                                                                    >
-                                                                        Eliminar
-                                                                    </button>
+                                                                    {esAdmin && (
+                                                                        <button
+                                                                            onClick={() => eliminarVenta(venta._id)}
+                                                                            className="bg-red-500 hover:bg-red-700 text-white text-sm px-3 py-1 rounded transition-colors"
+                                                                            title="Eliminar venta"
+                                                                        >
+                                                                            Eliminar
+                                                                        </button>
+                                                                    )}
                                                                 </div>
                                                             </td>
                                                         </tr>
@@ -301,7 +306,7 @@ function VentasListadoContent() {
 
 export default function VentasListadoPage() {
     return (
-        <ProtectedRoute requireAdmin>
+        <ProtectedRoute>
             <VentasListadoContent />
         </ProtectedRoute>
     );

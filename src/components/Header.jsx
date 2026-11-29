@@ -55,16 +55,19 @@ export default function Header() {
                         </Link>
                     )}
 
+                    {user && (
+                        <Link href="/bodega/ventas">
+                            <button className="bg-green-500/20 backdrop-blur-md border border-green-400/30 text-green-800 px-3 py-1.5 rounded-lg hover:bg-green-500/40 shadow-sm transition-all duration-300 font-medium">
+                                Ventas
+                            </button>
+                        </Link>
+                    )}
+
                     {isAdmin && (
                         <>
                             <Link href="/bodega/addproduct">
                                 <button className="bg-blue-500/20 backdrop-blur-md border border-blue-400/30 text-blue-800 px-3 py-1.5 rounded-lg hover:bg-blue-500/40 shadow-sm transition-all duration-300 font-medium">
                                     + Producto
-                                </button>
-                            </Link>
-                            <Link href="/bodega/ventas">
-                                <button className="bg-green-500/20 backdrop-blur-md border border-green-400/30 text-green-800 px-3 py-1.5 rounded-lg hover:bg-green-500/40 shadow-sm transition-all duration-300 font-medium">
-                                    Ventas
                                 </button>
                             </Link>
                             <Link href="/bodega/traslado">

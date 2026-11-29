@@ -10,7 +10,8 @@ export default function ProtectedRoute({ children, requireAdmin = false, require
 
     const usuarioSoloPuntoDeVenta = isPosOnlyUser(user);
     const rutaPorDefecto = getDefaultRoute(user);
-    const bloqueadoEnBodega = Boolean(user && usuarioSoloPuntoDeVenta && pathname?.startsWith('/bodega'));
+    const enRutaVentas = pathname === '/bodega/ventas';
+    const bloqueadoEnBodega = Boolean(user && usuarioSoloPuntoDeVenta && pathname?.startsWith('/bodega') && !enRutaVentas);
     const sinAccesoPuntoDeVenta = Boolean(user && requirePuntoDeVentaAccess && !canAccessPuntoDeVenta(user));
     const sinAccesoAdmin = Boolean(user && requireAdmin && user.role !== 'admin');
 
