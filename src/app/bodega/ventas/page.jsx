@@ -15,6 +15,8 @@ const formatDate = (date) => {
 
 const formatHora = (date) => new Date(date).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' });
 
+const formatFechaHora = (date) => `${formatDate(date)} ${formatHora(date)}`;
+
 const parseLocalDate = (dateString) => {
     const [year, month, day] = String(dateString).split('-').map(Number);
     return new Date(year, month - 1, day);
@@ -42,6 +44,79 @@ const getUniqueValues = (items, selector) => (
         )
     )
 );
+
+function ComentariosVenta({ venta, esAdmin, onComentariosActualizados }) {
+    const [comentarios, setComentarios] = useState(venta.comentarios || []);
+    const [texto, setTexto] = useState("");
+    const [guardando, setGuardando] = useState(false);
+    const [errorComentario, setErrorComentario] = useState("");
+
+    const agregarComentario = async () => {
+        const comentario = texto.trim();
+        if (!comentario || guardando) return;
+
+        setGuardando(true);
+        setErrorComentario("");
+        try {
+            const { data } = await axios.post(`/api/ventas/${venta._id}/comentarios`, { texto: comentario });
+            const nuevos = Array.isArray(data.comentarios) ? data.comentarios : [];
+            setComentarios(nuevos);
+            setTexto("");
+            onComentariosActualizados(venta._id, nuevos);
+        } catch (err) {
+            setErrorComentario("No se pudo agregar el comentario");
+            console.error(err);
+        } finally {
+            setGuardando(false);
+        }
+    };
+
+    return (
+        <div className="mt-3 border-t border-gray-200 pt-3">
+            <p className="text-sm font-semibold text-gray-700 mb-2">Comentarios</p>
+            {comentarios.length === 0 ? (
+                <p className="text-xs text-gray-500 mb-2">Sin comentarios registrados.</p>
+            ) : (
+                <ul className="space-y-2 mb-2">
+                    {comentarios.map((comentario, index) => (
+                        <li key={comentario._id || index} className="bg-white border border-gray-200 rounded px-3 py-2">
+                            <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                                <span className="text-sm font-semibold text-gray-800">{comentario.autor}</span>
+                                <span className="text-xs text-gray-500">{formatFechaHora(comentario.fecha)}</span>
+                            </div>
+                            <p className="text-sm text-gray-700 whitespace-pre-wrap">{comentario.texto}</p>
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {esAdmin && (
+                <div className="flex flex-col gap-2">
+                    <textarea
+                        rows={2}
+                        placeholder="Agregar comentario (cambios, observaciones, etc.)"
+                        value={texto}
+                        onChange={(e) => setTexto(e.target.value)}
+                        className="border border-gray-300 p-2 rounded text-sm w-full resize-y focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                    <div className="flex items-center gap-2">
+                        <button
+                            onClick={agregarComentario}
+                            disabled={guardando || !texto.trim()}
+                            className={`text-white text-sm px-3 py-1.5 rounded transition-colors ${
+                                guardando || !texto.trim()
+                                    ? 'bg-blue-300 cursor-not-allowed'
+                                    : 'bg-blue-500 hover:bg-blue-700'
+                            }`}
+                        >
+                            {guardando ? 'Guardando...' : 'Agregar comentario'}
+                        </button>
+                        {errorComentario && <span className="text-xs text-red-600">{errorComentario}</span>}
+                    </div>
+                </div>
+            )}
+        </div>
+    );
+}
 
 function VentasListadoContent() {
     const { user } = useAuth();
@@ -148,6 +223,14 @@ function VentasListadoContent() {
             }
             return next;
         });
+    };
+
+    const actualizarComentarios = (ventaId, comentarios) => {
+        setVentas((prevVentas) => (
+            prevVentas.map((venta) => (
+                venta._id === ventaId ? { ...venta, comentarios } : venta
+            ))
+        ));
     };
 
     const totalVentas = ventasFiltradas.reduce((acc, venta) => acc + Number(venta.total || 0), 0);
@@ -283,6 +366,11 @@ function VentasListadoContent() {
                                                                             </li>
                                                                         ))}
                                                                     </ul>
+                                                                    <ComentariosVenta
+                                                                        venta={venta}
+                                                                        esAdmin={esAdmin}
+                                                                        onComentariosActualizados={actualizarComentarios}
+                                                                    />
                                                                 </td>
                                                             </tr>
                                                         )}
