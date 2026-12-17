@@ -128,6 +128,8 @@ function VentasListadoContent() {
     const [fechaSeleccionada, setFechaSeleccionada] = useState(() => formatDate(new Date()));
     const [diasExpandidos, setDiasExpandidos] = useState(() => new Set());
     const [ventasExpandidas, setVentasExpandidas] = useState(() => new Set());
+    const [guardandoRevisadas, setGuardandoRevisadas] = useState(() => new Set());
+    const [errorRevisada, setErrorRevisada] = useState("");
 
     useEffect(() => {
         const fetchVentas = async () => {
@@ -233,6 +235,43 @@ function VentasListadoContent() {
         ));
     };
 
+    const toggleRevisada = async (ventaId, valorActual) => {
+        if (guardandoRevisadas.has(ventaId)) return;
+
+        const nuevoValor = !valorActual;
+        setErrorRevisada("");
+
+        setVentas((prevVentas) => (
+            prevVentas.map((venta) => (
+                venta._id === ventaId ? { ...venta, revisada: nuevoValor } : venta
+            ))
+        ));
+
+        setGuardandoRevisadas((prev) => {
+            const next = new Set(prev);
+            next.add(ventaId);
+            return next;
+        });
+
+        try {
+            await axios.patch(`/api/ventas/${ventaId}/revisada`, { revisada: nuevoValor });
+        } catch (err) {
+            setVentas((prevVentas) => (
+                prevVentas.map((venta) => (
+                    venta._id === ventaId ? { ...venta, revisada: valorActual } : venta
+                ))
+            ));
+            setErrorRevisada("No se pudo guardar el estado de la venta.");
+            console.error(err);
+        } finally {
+            setGuardandoRevisadas((prev) => {
+                const next = new Set(prev);
+                next.delete(ventaId);
+                return next;
+            });
+        }
+    };
+
     const totalVentas = ventasFiltradas.reduce((acc, venta) => acc + Number(venta.total || 0), 0);
 
     if (loading) return <p className="text-center text-gray-500">Cargando ventas...</p>;
@@ -260,6 +299,19 @@ function VentasListadoContent() {
                     />
                 )}
             </div>
+            {errorRevisada && (
+                <div className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 flex items-center justify-between gap-2">
+                    <span>{errorRevisada}</span>
+                    <button
+                        type="button"
+                        onClick={() => setErrorRevisada("")}
+                        className="text-red-700 hover:text-red-900 font-semibold px-1"
+                        aria-label="Cerrar aviso"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
             {ventasPorDia.length === 0 ? (
                 <p className="text-center text-gray-500">Aún no hay ventas en este período.</p>
             ) : (
@@ -303,15 +355,41 @@ function VentasListadoContent() {
                                                 const numerosBoleta = getUniqueValues(venta.productos, (item) => item.numeroBoleta);
                                                 const tipoDocumento = venta.productos[0]?.tipoDocumento || 'boleta';
                                                 const detalleExpandido = ventasExpandidas.has(venta._id);
+                                                const cantidadComentarios = Array.isArray(venta.comentarios) ? venta.comentarios.length : 0;
+                                                const tieneComentarios = cantidadComentarios > 0;
+                                                const ventaRevisada = Boolean(venta.revisada);
+                                                const guardandoRevisada = guardandoRevisadas.has(venta._id);
 
                                                 return (
                                                     <Fragment key={venta._id}>
-                                                        <tr className="border-t border-gray-100 hover:bg-gray-50">
+                                                        <tr className={`border-t border-gray-100 transition-colors ${ventaRevisada ? 'bg-emerald-50/30 hover:bg-emerald-50/60' : 'hover:bg-gray-50'}`}>
                                                             <td className="px-4 py-2 whitespace-nowrap">{formatHora(venta.fecha)}</td>
                                                             <td className="px-4 py-2 whitespace-nowrap">
-                                                                <span className="text-sm bg-blue-50 text-blue-800 px-2 py-0.5 rounded whitespace-nowrap">
-                                                                    {tipoDocumento === 'factura' ? 'Factura' : 'Boleta'}: {numerosBoleta.length > 0 ? numerosBoleta.join(', ') : '-'}
-                                                                </span>
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="text-sm bg-blue-50 text-blue-800 px-2 py-0.5 rounded whitespace-nowrap">
+                                                                        {tipoDocumento === 'factura' ? 'Factura' : 'Boleta'}: {numerosBoleta.length > 0 ? numerosBoleta.join(', ') : '-'}
+                                                                    </span>
+                                                                    {tieneComentarios && (
+                                                                        <span
+                                                                            title={`${cantidadComentarios} ${cantidadComentarios === 1 ? 'comentario' : 'comentarios'}`}
+                                                                            className="inline-flex items-center gap-1 text-xs font-medium bg-amber-100 text-amber-800 border border-amber-200 px-2 py-0.5 rounded-full whitespace-nowrap"
+                                                                        >
+                                                                            <svg
+                                                                                className="w-3 h-3 shrink-0"
+                                                                                viewBox="0 0 20 20"
+                                                                                fill="currentColor"
+                                                                                aria-hidden="true"
+                                                                            >
+                                                                                <path
+                                                                                    fillRule="evenodd"
+                                                                                    d="M18 10c0 3.866-3.582 7-8 7a8.84 8.84 0 01-4.083-.98L2 17l1.338-3.123C2.493 12.767 2 11.434 2 10c0-3.866 3.582-7 8-7s8 3.134 8 7z"
+                                                                                    clipRule="evenodd"
+                                                                                />
+                                                                            </svg>
+                                                                            Con comentario
+                                                                        </span>
+                                                                    )}
+                                                                </div>
                                                             </td>
                                                             <td className="px-4 py-2 whitespace-nowrap">
                                                                 <span className="text-sm bg-emerald-50 text-emerald-800 px-2 py-0.5 rounded whitespace-nowrap">
@@ -322,7 +400,24 @@ function VentasListadoContent() {
                                                                 {formatCurrency(venta.total)}
                                                             </td>
                                                             <td className="px-4 py-2 whitespace-nowrap">
-                                                                <div className="flex justify-end gap-2">
+                                                                <div className="flex items-center justify-end gap-2">
+                                                                    <label
+                                                                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-sm border select-none transition-colors ${
+                                                                            ventaRevisada
+                                                                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                                                                : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-100'
+                                                                        } ${guardandoRevisada ? 'opacity-60 cursor-wait' : 'cursor-pointer'}`}
+                                                                        title={ventaRevisada ? 'Marcada como vista' : 'Marcar como vista'}
+                                                                    >
+                                                                        <input
+                                                                            type="checkbox"
+                                                                            checked={ventaRevisada}
+                                                                            disabled={guardandoRevisada}
+                                                                            onChange={() => toggleRevisada(venta._id, ventaRevisada)}
+                                                                            className="h-4 w-4 rounded border-gray-300 accent-emerald-600 cursor-pointer"
+                                                                        />
+                                                                        <span>Vista</span>
+                                                                    </label>
                                                                     <button
                                                                         onClick={() => toggleVenta(venta._id)}
                                                                         className="bg-gray-200 hover:bg-gray-300 text-gray-800 text-sm px-3 py-1 rounded transition-colors"
