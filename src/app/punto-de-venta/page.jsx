@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import { useRouter } from "next/navigation";
 import { useCarrito } from "@/context/CarritoContext";
@@ -47,6 +47,8 @@ function VentaContent() {
     const [numeroBoleta, setNumeroBoleta] = useState("");
     const [tipoDocumento, setTipoDocumento] = useState("boleta");
     const [confirmandoVenta, setConfirmandoVenta] = useState(false);
+    const [alertaBoletaDuplicada, setAlertaBoletaDuplicada] = useState(null);
+    const numeroBoletaInputRef = useRef(null);
     const cargandoProductos = cargandoCatalogo && !productosCargados;
 
     const productosPorCodigo = useMemo(() => {
@@ -169,12 +171,14 @@ function VentaContent() {
             return;
         }
 
-        if (!numeroBoleta.trim()) {
+        const numeroBoletaNormalizado = numeroBoleta.trim();
+        if (!numeroBoletaNormalizado) {
             setMensaje(`Ingrese el número de ${tipoDocumento === "boleta" ? "boleta" : "factura"}`);
             return;
         }
 
         setConfirmandoVenta(true);
+        setAlertaBoletaDuplicada(null);
         setMensaje("Procesando venta, actualizando stock...");
 
         try {
@@ -190,7 +194,7 @@ function VentaContent() {
                     codigo: item.codigo_de_barras, 
                     tipoVenta: tipoVenta, 
                     tipoPago: tipoPago,   
-                    numeroBoleta: numeroBoleta,
+                    numeroBoleta: numeroBoletaNormalizado,
                     tipoDocumento: tipoDocumento
                 })),
                 total
@@ -258,18 +262,52 @@ function VentaContent() {
             setNumeroBoleta("");
         } catch (error) {
             console.error("Error al confirmar venta:", error);
-            setMensaje("Error al confirmar venta: " + (error.response?.data?.error || error.message));
+            const esBoletaDuplicada =
+                error.response?.status === 409 ||
+                error.response?.data?.codigo === "BOLETA_DUPLICADA";
+
+            if (esBoletaDuplicada) {
+                const etiquetaDocumento = tipoDocumento === "factura" ? "factura" : "boleta";
+                const textoAlerta = `Este número de ${etiquetaDocumento} ya existe. Verifique sus ventas.`;
+                setMensaje(textoAlerta);
+                setAlertaBoletaDuplicada({
+                    numero: numeroBoletaNormalizado,
+                    etiquetaDocumento,
+                    mensaje: textoAlerta,
+                });
+            } else {
+                setMensaje("Error al confirmar venta: " + (error.response?.data?.error || error.message));
+            }
         } finally {
             setConfirmandoVenta(false);
         }
     };
+
+    const cerrarAlertaBoletaDuplicada = useCallback(() => {
+        setAlertaBoletaDuplicada(null);
+        setTimeout(() => {
+            numeroBoletaInputRef.current?.focus();
+            numeroBoletaInputRef.current?.select();
+        }, 0);
+    }, []);
+
+    useEffect(() => {
+        if (!alertaBoletaDuplicada) return;
+        const handleEscape = (e) => {
+            if (e.key === "Escape") {
+                cerrarAlertaBoletaDuplicada();
+            }
+        };
+        window.addEventListener("keydown", handleEscape);
+        return () => window.removeEventListener("keydown", handleEscape);
+    }, [alertaBoletaDuplicada, cerrarAlertaBoletaDuplicada]);
 
     useEffect(() => {
         let buffer = "";
         let timeout = null;
     
         const handleKeyPress = (e) => {
-            if (ventaIniciada && !confirmandoVenta) {
+            if (ventaIniciada && !confirmandoVenta && !alertaBoletaDuplicada) {
                 if (timeout) clearTimeout(timeout);
                 
                 // Solo procesar caracteres imprimibles o Enter
@@ -304,7 +342,7 @@ function VentaContent() {
             window.removeEventListener("keydown", handleKeyPress);
             if (timeout) clearTimeout(timeout);
         };
-    }, [ventaIniciada, agregarAlCarritoHandler]);
+    }, [ventaIniciada, confirmandoVenta, alertaBoletaDuplicada, agregarAlCarritoHandler]);
     
     const totalTarifaPublica = carrito.reduce((sum, item) => sum + item.tarifa_publica * item.cantidad, 0);
     const totalMayorista = carrito.reduce((sum, item) => sum + item.mayorista * item.cantidad, 0);
@@ -356,9 +394,15 @@ function VentaContent() {
             </p>
             
             {mensaje && (
-                <div className={`p-3 my-3 rounded text-lg ${mensaje.includes("Error") || mensaje.includes("no encontrado") 
-                    ? "bg-red-100 text-red-700" 
-                    : "bg-green-100 text-green-700"}`}>
+                <div className={`p-3 my-3 rounded text-lg ${
+                    mensaje.includes("Error") ||
+                    mensaje.includes("no encontrado") ||
+                    mensaje.includes("ya existe") ||
+                    mensaje.includes("insuficiente") ||
+                    mensaje.includes("sin stock")
+                        ? "bg-red-100 text-red-700"
+                        : "bg-green-100 text-green-700"
+                }`}>
                     {mensaje}
                 </div>
             )}
@@ -539,6 +583,7 @@ function VentaContent() {
                                         Número de {tipoDocumento === "boleta" ? "Boleta" : "Factura"}:
                                     </label>
                                     <input 
+                                        ref={numeroBoletaInputRef}
                                         type="text" 
                                         id="numeroBoleta" 
                                         className="w-full p-2 border rounded text-xl bg-amber-50 border-amber-300 focus:bg-amber-100 focus:outline-none focus:ring-2 focus:ring-amber-300"
@@ -584,6 +629,63 @@ function VentaContent() {
                         </>
                     )}
                 </>
+            )}
+
+            {alertaBoletaDuplicada && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                    role="alertdialog"
+                    aria-modal="true"
+                    aria-labelledby="alerta-boleta-duplicada-titulo"
+                    aria-describedby="alerta-boleta-duplicada-descripcion"
+                >
+                    <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl border-2 border-red-300">
+                        <div className="flex items-start gap-3">
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600">
+                                <svg
+                                    className="h-6 w-6"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                    strokeWidth={2}
+                                    aria-hidden="true"
+                                >
+                                    <path
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z"
+                                    />
+                                </svg>
+                            </div>
+                            <div className="flex-1">
+                                <h3
+                                    id="alerta-boleta-duplicada-titulo"
+                                    className="text-xl font-bold text-red-700"
+                                >
+                                    Número de {alertaBoletaDuplicada.etiquetaDocumento} ya registrado
+                                </h3>
+                                <p
+                                    id="alerta-boleta-duplicada-descripcion"
+                                    className="mt-2 text-base text-gray-700"
+                                >
+                                    {alertaBoletaDuplicada.mensaje}
+                                </p>
+                                <p className="mt-2 inline-block rounded bg-red-50 px-2.5 py-1 text-sm font-semibold text-red-800 border border-red-200">
+                                    N° ingresado: {alertaBoletaDuplicada.numero}
+                                </p>
+                            </div>
+                        </div>
+                        <div className="mt-6 flex justify-end">
+                            <button
+                                type="button"
+                                onClick={cerrarAlertaBoletaDuplicada}
+                                className="rounded-lg bg-red-600 px-5 py-2.5 text-base font-semibold text-white hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-400"
+                            >
+                                Entendido
+                            </button>
+                        </div>
+                    </div>
+                </div>
             )}
         </div>
     );
