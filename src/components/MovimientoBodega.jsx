@@ -84,6 +84,7 @@ function MovimientoBodegaContent({ modo }) {
     const [productosSinStock, setProductosSinStock] = useState([]);
     const [errorGeneral, setErrorGeneral] = useState("");
     const [tituloPDF, setTituloPDF] = useState(""); // Nuevo estado para el título del PDF
+    const [paraTienda, setParaTienda] = useState(false);
     const inputRef = useRef(null);
     const ultimaBusquedaRef = useRef({ codigo: '', ts: 0 });
     const [codigoFlash, setCodigoFlash] = useState(null);
@@ -107,8 +108,18 @@ function MovimientoBodegaContent({ modo }) {
         setProductosSeleccionados(new Set());
         setCodigoManual("");
         setTituloPDF("");
+        setParaTienda(false);
         if (inputRef.current) {
             inputRef.current.focus();
+        }
+    };
+
+    const handleToggleParaTienda = (checked) => {
+        setParaTienda(checked);
+        if (checked && !tituloPDF.trim()) {
+            setTituloPDF("Tienda");
+        } else if (!checked && tituloPDF.trim() === "Tienda") {
+            setTituloPDF("");
         }
     };
 
@@ -368,14 +379,21 @@ function MovimientoBodegaContent({ modo }) {
                     .filter(p => p._id)
                     .map(p => [String(p._id), p.mayorista])
             );
+            const tipoPorId = new Map(
+                productos
+                    .filter(p => p._id)
+                    .map(p => [String(p._id), p.tipo_de_joya])
+            );
 
             await axios.post('/api/movimientosBodega', {
                 tipo: modo,
                 destino: tituloPDF.trim(),
+                paraTienda: !config.esAbastecer && paraTienda,
                 productos: productosExitosos.map((item) => ({
                     id: item.id,
                     nombre: item.nombre,
                     codigo_de_barras: item.codigo_de_barras,
+                    tipo_de_joya: tipoPorId.get(String(item.id)) || '',
                     cantidad: item.cantidadDescontada ?? item.cantidadTransferida,
                     mayorista: mayoristaPorId.get(String(item.id)),
                 })),
@@ -488,17 +506,43 @@ function MovimientoBodegaContent({ modo }) {
 
             {/* Campo para título del PDF */}
             <div className="mb-4 flex justify-center">
-                <div className="w-full max-w-md">
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Título del PDF (Destino de los productos)
-                    </label>
-                    <input
-                        type="text"
-                        value={tituloPDF}
-                        onChange={(e) => setTituloPDF(e.target.value)}
-                        placeholder="Ej: Cliente Juan Pérez, Sucursal Norte, etc."
-                        className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
-                    />
+                <div className="w-full max-w-md space-y-3">
+                    <div>
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                            Título del PDF (Destino de los productos)
+                        </label>
+                        <input
+                            type="text"
+                            value={tituloPDF}
+                            onChange={(e) => setTituloPDF(e.target.value)}
+                            placeholder="Ej: Cliente Juan Pérez, Sucursal Norte, etc."
+                            className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                        />
+                    </div>
+                    {!config.esAbastecer && (
+                        <label
+                            className={`flex items-start gap-3 p-3 rounded-md border cursor-pointer transition-colors ${
+                                paraTienda
+                                    ? 'bg-teal-50 border-teal-300'
+                                    : 'bg-white border-gray-300 hover:bg-gray-50'
+                            }`}
+                        >
+                            <input
+                                type="checkbox"
+                                checked={paraTienda}
+                                onChange={(e) => handleToggleParaTienda(e.target.checked)}
+                                className="mt-0.5 h-4 w-4 rounded border-gray-300 accent-teal-600 cursor-pointer"
+                            />
+                            <div className="text-sm">
+                                <span className="font-semibold text-gray-800 block">
+                                    Para tienda (registrar en Productos a Tienda)
+                                </span>
+                                <span className="text-xs text-gray-600">
+                                    Registra la salida en la planilla de ingresos a tienda sin modificar el stock de tienda.
+                                </span>
+                            </div>
+                        </label>
+                    )}
                 </div>
             </div>
 

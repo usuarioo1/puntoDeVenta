@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import axios from "axios";
 import jsPDF from "jspdf";
 import JsBarcode from "jsbarcode";
@@ -131,6 +132,8 @@ function MovimientosListadoContent() {
     const [filtroTipo, setFiltroTipo] = useState("todos");
     const [filtro, setFiltro] = useState("mes");
     const [fechaSeleccionada, setFechaSeleccionada] = useState(() => formatDate(new Date()));
+    const [actualizandoIds, setActualizandoIds] = useState(() => new Set());
+    const [errorAccion, setErrorAccion] = useState("");
 
     useEffect(() => {
         const fetchMovimientos = async () => {
@@ -147,10 +150,43 @@ function MovimientosListadoContent() {
         fetchMovimientos();
     }, []);
 
+    const toggleParaTienda = async (movimiento) => {
+        if (!movimiento?._id || movimiento.tipo !== 'traslado') return;
+        if (actualizandoIds.has(movimiento._id)) return;
+
+        const nuevoValor = !Boolean(movimiento.paraTienda);
+        setErrorAccion("");
+        setActualizandoIds((prev) => {
+            const next = new Set(prev);
+            next.add(movimiento._id);
+            return next;
+        });
+
+        try {
+            await axios.patch(`/api/movimientosBodega/${movimiento._id}/paraTienda`, {
+                paraTienda: nuevoValor,
+            });
+            setMovimientos((prev) => prev.map((m) => (
+                m._id === movimiento._id ? { ...m, paraTienda: nuevoValor } : m
+            )));
+        } catch (err) {
+            console.error(err);
+            setErrorAccion("No se pudo actualizar el estado 'Para tienda' del movimiento.");
+        } finally {
+            setActualizandoIds((prev) => {
+                const next = new Set(prev);
+                next.delete(movimiento._id);
+                return next;
+            });
+        }
+    };
+
     const movimientosFiltrados = useMemo(() => {
         let filtrados = movimientos;
 
-        if (filtroTipo !== 'todos') {
+        if (filtroTipo === 'para_tienda') {
+            filtrados = filtrados.filter((m) => m.tipo === 'traslado' && Boolean(m.paraTienda));
+        } else if (filtroTipo !== 'todos') {
             filtrados = filtrados.filter((m) => m.tipo === filtroTipo);
         }
 
@@ -168,7 +204,7 @@ function MovimientosListadoContent() {
             filtrados = filtrados.filter((m) => formatDate(m.fecha) === fechaSeleccionada);
         }
 
-        return filtrados.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+        return [...filtrados].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
     }, [movimientos, filtroTipo, filtro, fechaSeleccionada]);
 
     const totalUnidades = movimientosFiltrados.reduce(
@@ -181,7 +217,29 @@ function MovimientosListadoContent() {
 
     return (
         <div className="container mx-auto p-4">
-            <h1 className="text-2xl font-bold mb-4 text-center">Historial de Movimientos de Bodega</h1>
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <h1 className="text-2xl font-bold">Historial de Movimientos de Bodega</h1>
+                <Link
+                    href="/bodega/productos-tienda"
+                    className="px-3 py-2 bg-teal-600 text-white rounded text-sm font-medium hover:bg-teal-700 transition"
+                >
+                    Ver Productos a Tienda
+                </Link>
+            </div>
+
+            {errorAccion && (
+                <div className="mb-4 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 flex items-center justify-between gap-2">
+                    <span>{errorAccion}</span>
+                    <button
+                        type="button"
+                        onClick={() => setErrorAccion("")}
+                        className="text-red-700 hover:text-red-900 font-semibold px-1"
+                        aria-label="Cerrar aviso"
+                    >
+                        ×
+                    </button>
+                </div>
+            )}
 
             <div className="flex flex-wrap justify-between gap-2 mb-4">
                 <select
@@ -191,6 +249,7 @@ function MovimientosListadoContent() {
                 >
                     <option value="todos">Todos los tipos</option>
                     <option value="traslado">Traslado</option>
+                    <option value="para_tienda">Traslado (Para tienda)</option>
                     <option value="abastecer">Abastecer Tienda</option>
                 </select>
                 <select
@@ -234,21 +293,53 @@ function MovimientosListadoContent() {
                                 <tr key={movimiento._id} className="border-b border-gray-200 hover:bg-gray-100">
                                     <td className="py-3 px-4 whitespace-nowrap">{formatDateTime(movimiento.fecha)}</td>
                                     <td className="py-3 px-4">
-                                        <span className={`text-xs px-2 py-1 rounded whitespace-nowrap ${BADGE_TIPO[movimiento.tipo] || 'bg-gray-100 text-gray-700'}`}>
-                                            {ETIQUETA_TIPO[movimiento.tipo] || movimiento.tipo}
-                                        </span>
+                                        <div className="flex flex-wrap items-center gap-1.5">
+                                            <span className={`text-xs px-2 py-1 rounded whitespace-nowrap ${BADGE_TIPO[movimiento.tipo] || 'bg-gray-100 text-gray-700'}`}>
+                                                {ETIQUETA_TIPO[movimiento.tipo] || movimiento.tipo}
+                                            </span>
+                                            {movimiento.tipo === 'traslado' && movimiento.paraTienda && (
+                                                <span className="text-xs px-2 py-1 rounded whitespace-nowrap bg-teal-100 text-teal-800 font-medium">
+                                                    Para tienda
+                                                </span>
+                                            )}
+                                        </div>
                                     </td>
                                     <td className="py-3 px-4">{movimiento.destino || '-'}</td>
                                     <td className="py-3 px-4">{movimiento.usuario || '-'}</td>
                                     <td className="py-3 px-4">{movimiento.totalProductos ?? movimiento.productos?.length ?? 0}</td>
                                     <td className="py-3 px-4">{movimiento.totalUnidades ?? 0}</td>
                                     <td className="py-3 px-4">
-                                        <button
-                                            onClick={() => exportarMovimientoPDF(movimiento)}
-                                            className="px-3 py-1 bg-blue-500 text-white rounded text-xs hover:bg-blue-700 transition"
-                                        >
-                                            Exportar PDF
-                                        </button>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <button
+                                                onClick={() => exportarMovimientoPDF(movimiento)}
+                                                className="px-3 py-1 bg-blue-500 text-white rounded text-xs hover:bg-blue-700 transition whitespace-nowrap"
+                                            >
+                                                Exportar PDF
+                                            </button>
+                                            {movimiento.tipo === 'traslado' && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleParaTienda(movimiento)}
+                                                    disabled={actualizandoIds.has(movimiento._id)}
+                                                    className={`px-3 py-1 rounded text-xs transition whitespace-nowrap ${
+                                                        movimiento.paraTienda
+                                                            ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                                                            : 'bg-teal-600 text-white hover:bg-teal-700'
+                                                    } ${actualizandoIds.has(movimiento._id) ? 'opacity-60 cursor-wait' : ''}`}
+                                                    title={
+                                                        movimiento.paraTienda
+                                                            ? 'Quitar del registro de Productos a Tienda'
+                                                            : 'Registrar en Productos a Tienda (sin modificar stock de tienda)'
+                                                    }
+                                                >
+                                                    {actualizandoIds.has(movimiento._id)
+                                                        ? 'Guardando...'
+                                                        : movimiento.paraTienda
+                                                            ? 'Quitar de tienda'
+                                                            : 'Trasladar a local'}
+                                                </button>
+                                            )}
+                                        </div>
                                     </td>
                                 </tr>
                             ))}

@@ -85,6 +85,11 @@ export default function Header() {
                                     Movimientos
                                 </button>
                             </Link>
+                            <Link href="/bodega/productos-tienda">
+                                <button className="bg-teal-500/20 backdrop-blur-md border border-teal-400/30 text-teal-800 px-3 py-1.5 rounded-lg hover:bg-teal-500/40 shadow-sm transition-all duration-300 font-medium">
+                                    Productos a Tienda
+                                </button>
+                            </Link>
                             <Link href="/cargaimagenes">
                                 <button className="bg-indigo-500/20 backdrop-blur-md border border-indigo-400/30 text-indigo-800 px-3 py-1.5 rounded-lg hover:bg-indigo-500/40 shadow-sm transition-all duration-300 font-medium">
                                     Imágenes

@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import axios from "axios";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "@/context/AuthContext";
@@ -44,6 +44,36 @@ const getUniqueValues = (items, selector) => (
         )
     )
 );
+
+const normalizeText = (value) => (
+    String(value ?? '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim()
+);
+
+const parseSearchTerms = (query) => (
+    normalizeText(query).split(/\s+/).filter(Boolean)
+);
+
+const itemCoincideBusqueda = (item, terminos) => {
+    if (!terminos || terminos.length === 0) return true;
+    const textoBuscable = [
+        item?.nombre,
+        item?.producto?.nombre,
+        item?.codigo,
+        item?.codigo_de_barras,
+        item?.producto?.codigo_de_barras,
+        item?.producto?.codigo,
+    ]
+        .map(normalizeText)
+        .filter(Boolean)
+        .join(' ');
+
+    if (!textoBuscable) return false;
+    return terminos.every((termino) => textoBuscable.includes(termino));
+};
 
 function ComentariosVenta({ venta, esAdmin, onComentariosActualizados }) {
     const [comentarios, setComentarios] = useState(venta.comentarios || []);
@@ -126,6 +156,8 @@ function VentasListadoContent() {
     const [error, setError] = useState(null);
     const [filtro, setFiltro] = useState("mes");
     const [fechaSeleccionada, setFechaSeleccionada] = useState(() => formatDate(new Date()));
+    const [busqueda, setBusqueda] = useState("");
+    const filtroPrevioRef = useRef(null);
     const [diasExpandidos, setDiasExpandidos] = useState(() => new Set());
     const [ventasExpandidas, setVentasExpandidas] = useState(() => new Set());
     const [guardandoRevisadas, setGuardandoRevisadas] = useState(() => new Set());
@@ -164,6 +196,39 @@ function VentasListadoContent() {
         }
     };
 
+    const terminosBusqueda = useMemo(() => parseSearchTerms(busqueda), [busqueda]);
+    const hayBusqueda = terminosBusqueda.length > 0;
+
+    const handleBusquedaChange = (valor) => {
+        const estabaActiva = busqueda.trim().length > 0;
+        const estaraActiva = valor.trim().length > 0;
+
+        setBusqueda(valor);
+
+        if (!estabaActiva && estaraActiva) {
+            if (filtro !== "todo") {
+                filtroPrevioRef.current = filtro;
+                setFiltro("todo");
+            } else {
+                filtroPrevioRef.current = null;
+            }
+        } else if (estabaActiva && !estaraActiva) {
+            if (filtroPrevioRef.current) {
+                setFiltro(filtroPrevioRef.current);
+                filtroPrevioRef.current = null;
+            }
+        }
+    };
+
+    const handleFiltroChange = (nuevoFiltro) => {
+        filtroPrevioRef.current = null;
+        setFiltro(nuevoFiltro);
+    };
+
+    const limpiarBusqueda = () => {
+        handleBusquedaChange("");
+    };
+
     const ventasFiltradas = useMemo(() => {
         let filtradas = ventas;
         const fechaBase = parseLocalDate(fechaSeleccionada);
@@ -172,16 +237,23 @@ function VentasListadoContent() {
             const inicioFiltro = new Date(fechaBase);
             inicioFiltro.setHours(0, 0, 0, 0);
             inicioFiltro.setDate(inicioFiltro.getDate() - 7);
-            filtradas = ventas.filter((venta) => new Date(venta.fecha) >= inicioFiltro);
+            filtradas = filtradas.filter((venta) => new Date(venta.fecha) >= inicioFiltro);
         } else if (filtro === "mes") {
             const inicioFiltro = new Date(fechaBase.getFullYear(), fechaBase.getMonth(), 1);
-            filtradas = ventas.filter((venta) => new Date(venta.fecha) >= inicioFiltro);
+            filtradas = filtradas.filter((venta) => new Date(venta.fecha) >= inicioFiltro);
         } else if (filtro === "fecha") {
-            filtradas = ventas.filter((venta) => formatDate(venta.fecha) === fechaSeleccionada);
+            filtradas = filtradas.filter((venta) => formatDate(venta.fecha) === fechaSeleccionada);
         }
 
-        return filtradas.sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
-    }, [ventas, filtro, fechaSeleccionada]);
+        if (hayBusqueda) {
+            filtradas = filtradas.filter((venta) => (
+                Array.isArray(venta.productos) &&
+                venta.productos.some((item) => itemCoincideBusqueda(item, terminosBusqueda))
+            ));
+        }
+
+        return [...filtradas].sort((a, b) => new Date(b.fecha) - new Date(a.fecha));
+    }, [ventas, filtro, fechaSeleccionada, hayBusqueda, terminosBusqueda]);
 
     const ventasPorDia = useMemo(() => {
         const grupos = new Map();
@@ -198,10 +270,21 @@ function VentasListadoContent() {
             .sort(([diaA], [diaB]) => diaB.localeCompare(diaA))
             .map(([dia, ventasDia]) => ({
                 dia,
-                ventas: ventasDia.sort((a, b) => new Date(a.fecha) - new Date(b.fecha)),
+                ventas: [...ventasDia].sort((a, b) => new Date(a.fecha) - new Date(b.fecha)),
                 total: ventasDia.reduce((acc, venta) => acc + Number(venta.total || 0), 0),
+                unidadesBuscadas: hayBusqueda
+                    ? ventasDia.reduce((accDia, venta) => (
+                        accDia + (Array.isArray(venta.productos) ? venta.productos : [])
+                            .filter((item) => itemCoincideBusqueda(item, terminosBusqueda))
+                            .reduce((accVenta, item) => accVenta + (Number(item?.cantidad) || 0), 0)
+                    ), 0)
+                    : 0,
             }));
-    }, [ventasFiltradas]);
+    }, [ventasFiltradas, hayBusqueda, terminosBusqueda]);
+
+    const totalUnidadesBuscadas = useMemo(() => (
+        ventasPorDia.reduce((acc, grupo) => acc + grupo.unidadesBuscadas, 0)
+    ), [ventasPorDia]);
 
     const toggleDia = (dia) => {
         setDiasExpandidos((prev) => {
@@ -280,23 +363,100 @@ function VentasListadoContent() {
     return (
         <div className="container mx-auto p-4">
             <h1 className="text-2xl font-bold mb-4 text-center">Listado de Ventas</h1>
-            <div className="flex justify-between mb-4">
-                <select
-                    className="border border-gray-300 p-2 rounded"
-                    value={filtro}
-                    onChange={(e) => setFiltro(e.target.value)}
-                >
-                    <option value="mes">Último mes</option>
-                    <option value="semana">Última semana</option>
-                    <option value="fecha">Fecha específica</option>
-                </select>
-                {filtro === "fecha" && (
-                    <input
-                        type="date"
-                        className="border border-gray-300 p-2 rounded"
-                        value={fechaSeleccionada}
-                        onChange={(e) => setFechaSeleccionada(e.target.value)}
-                    />
+            <div className="bg-white border border-gray-200 rounded-lg shadow-sm p-4 mb-4">
+                <div className="flex flex-col md:flex-row gap-3 md:items-end">
+                    <div className="flex-1">
+                        <label
+                            htmlFor="buscador-articulo-ventas"
+                            className="block text-sm font-semibold text-gray-700 mb-1"
+                        >
+                            Buscar por artículo
+                        </label>
+                        <div className="relative">
+                            <input
+                                id="buscador-articulo-ventas"
+                                type="text"
+                                placeholder="Nombre o código del artículo..."
+                                value={busqueda}
+                                onChange={(e) => handleBusquedaChange(e.target.value)}
+                                className="w-full border border-gray-300 rounded px-3 py-2 pr-9 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                            />
+                            {busqueda && (
+                                <button
+                                    type="button"
+                                    onClick={limpiarBusqueda}
+                                    className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 px-1 text-lg leading-none"
+                                    title="Limpiar búsqueda"
+                                    aria-label="Limpiar búsqueda"
+                                >
+                                    ×
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2 items-end">
+                        <div>
+                            <label
+                                htmlFor="filtro-periodo-ventas"
+                                className="block text-sm font-semibold text-gray-700 mb-1"
+                            >
+                                Período
+                            </label>
+                            <select
+                                id="filtro-periodo-ventas"
+                                className="border border-gray-300 p-2 rounded text-sm bg-white"
+                                value={filtro}
+                                onChange={(e) => handleFiltroChange(e.target.value)}
+                            >
+                                <option value="mes">Último mes</option>
+                                <option value="semana">Última semana</option>
+                                <option value="fecha">Fecha específica</option>
+                                <option value="todo">Todo el historial</option>
+                            </select>
+                        </div>
+                        {filtro === "fecha" && (
+                            <div>
+                                <label
+                                    htmlFor="fecha-especifica-ventas"
+                                    className="block text-sm font-semibold text-gray-700 mb-1"
+                                >
+                                    Fecha
+                                </label>
+                                <input
+                                    id="fecha-especifica-ventas"
+                                    type="date"
+                                    className="border border-gray-300 p-2 rounded text-sm bg-white"
+                                    value={fechaSeleccionada}
+                                    onChange={(e) => setFechaSeleccionada(e.target.value)}
+                                />
+                            </div>
+                        )}
+                    </div>
+                </div>
+                {hayBusqueda && (
+                    <div className="mt-3 pt-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <div className="flex flex-wrap items-center gap-2 text-gray-700">
+                            <span>
+                                Resultados para <strong className="text-gray-900">&ldquo;{busqueda.trim()}&rdquo;</strong>:
+                            </span>
+                            <span className="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-medium whitespace-nowrap">
+                                {ventasPorDia.length} {ventasPorDia.length === 1 ? 'día' : 'días'}
+                            </span>
+                            <span className="bg-gray-100 text-gray-800 px-2 py-0.5 rounded font-medium whitespace-nowrap">
+                                {ventasFiltradas.length} {ventasFiltradas.length === 1 ? 'venta' : 'ventas'}
+                            </span>
+                            <span className="bg-purple-100 text-purple-800 px-2 py-0.5 rounded font-medium whitespace-nowrap">
+                                {totalUnidadesBuscadas} {totalUnidadesBuscadas === 1 ? 'unidad vendida' : 'unidades vendidas'}
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={limpiarBusqueda}
+                            className="text-blue-600 hover:text-blue-800 font-medium text-xs"
+                        >
+                            Limpiar búsqueda
+                        </button>
+                    </div>
                 )}
             </div>
             {errorRevisada && (
@@ -313,10 +473,25 @@ function VentasListadoContent() {
                 </div>
             )}
             {ventasPorDia.length === 0 ? (
-                <p className="text-center text-gray-500">Aún no hay ventas en este período.</p>
+                <div className="text-center text-gray-500 py-6">
+                    <p>
+                        {hayBusqueda
+                            ? `No se encontraron ventas para "${busqueda.trim()}" en este período.`
+                            : 'Aún no hay ventas en este período.'}
+                    </p>
+                    {hayBusqueda && filtro !== "todo" && (
+                        <button
+                            type="button"
+                            onClick={() => handleFiltroChange("todo")}
+                            className="mt-2 text-sm text-blue-600 hover:text-blue-800 font-medium underline"
+                        >
+                            Buscar en todo el historial
+                        </button>
+                    )}
+                </div>
             ) : (
                 <div className="grid gap-4">
-                    {ventasPorDia.map(({ dia, ventas: ventasDia, total: totalDia }) => {
+                    {ventasPorDia.map(({ dia, ventas: ventasDia, total: totalDia, unidadesBuscadas }) => {
                         const diaExpandido = diasExpandidos.has(dia);
 
                         return (
@@ -326,12 +501,17 @@ function VentasListadoContent() {
                                     onClick={() => toggleDia(dia)}
                                     className="w-full bg-gray-100 px-4 py-3 flex flex-wrap justify-between items-center gap-2 border-b hover:bg-gray-200 transition-colors text-left cursor-pointer"
                                 >
-                                    <div className="flex items-center gap-3">
+                                    <div className="flex flex-wrap items-center gap-3">
                                         <span className={`text-gray-500 transition-transform ${diaExpandido ? 'rotate-90' : ''}`}>▶</span>
                                         <span className="font-semibold text-gray-800">{formatDiaLabel(dia)}</span>
                                         <span className="text-sm bg-blue-100 text-blue-800 px-2 py-1 rounded whitespace-nowrap">
                                             {ventasDia.length} venta(s)
                                         </span>
+                                        {hayBusqueda && (
+                                            <span className="text-sm bg-purple-100 text-purple-800 px-2 py-1 rounded whitespace-nowrap">
+                                                {unidadesBuscadas} {unidadesBuscadas === 1 ? 'unidad' : 'unidades'}
+                                            </span>
+                                        )}
                                     </div>
                                     <span className="font-bold text-lg text-gray-900 whitespace-nowrap">
                                         {formatCurrency(totalDia)}
@@ -440,26 +620,35 @@ function VentasListadoContent() {
                                                             <tr className="bg-gray-50/60">
                                                                 <td colSpan={5} className="px-4 py-3">
                                                                     <ul className="divide-y divide-gray-100">
-                                                                        {venta.productos.map((item, index) => (
-                                                                            <li key={item._id || `${venta._id}-${item.producto?._id || item.codigo || index}`} className="flex items-center gap-3 py-2">
-                                                                                <img
-                                                                                    src={item.producto?.imagen || "/noimagen.png"}
-                                                                                    alt={item.producto?.nombre || item.nombre}
-                                                                                    className="w-10 h-10 object-cover rounded"
-                                                                                />
-                                                                                <div className="flex-1">
-                                                                                    <span className="font-medium text-gray-800">
-                                                                                        {item.producto ? item.producto.nombre : item.nombre} x{item.cantidad}
+                                                                        {venta.productos.map((item, index) => {
+                                                                            const coincide = hayBusqueda && itemCoincideBusqueda(item, terminosBusqueda);
+
+                                                                            return (
+                                                                                <li
+                                                                                    key={item._id || `${venta._id}-${item.producto?._id || item.codigo || index}`}
+                                                                                    className={`flex items-center gap-3 py-2 ${
+                                                                                        coincide ? 'bg-amber-50 border-l-4 border-amber-400 px-2 rounded' : ''
+                                                                                    }`}
+                                                                                >
+                                                                                    <img
+                                                                                        src={item.producto?.imagen || "/noimagen.png"}
+                                                                                        alt={item.producto?.nombre || item.nombre}
+                                                                                        className="w-10 h-10 object-cover rounded"
+                                                                                    />
+                                                                                    <div className="flex-1">
+                                                                                        <span className="font-medium text-gray-800">
+                                                                                            {item.producto ? item.producto.nombre : item.nombre} x{item.cantidad}
+                                                                                        </span>
+                                                                                        <span className="block text-xs text-gray-500">
+                                                                                            Código: {item.codigo || item.producto?.codigo_de_barras || '-'} | Tipo venta: {item.tipoVenta === 'mayor' ? 'Por mayor' : 'Detalle'}
+                                                                                        </span>
+                                                                                    </div>
+                                                                                    <span className="text-sm bg-gray-100 text-gray-700 px-2 py-1 rounded whitespace-nowrap">
+                                                                                        {item.tipoPago || '-'}
                                                                                     </span>
-                                                                                    <span className="block text-xs text-gray-500">
-                                                                                        Código: {item.codigo || item.producto?.codigo_de_barras || '-'} | Tipo venta: {item.tipoVenta === 'mayor' ? 'Por mayor' : 'Detalle'}
-                                                                                    </span>
-                                                                                </div>
-                                                                                <span className="text-sm bg-gray-100 text-gray-700 px-2 py-1 rounded whitespace-nowrap">
-                                                                                    {item.tipoPago || '-'}
-                                                                                </span>
-                                                                            </li>
-                                                                        ))}
+                                                                                </li>
+                                                                            );
+                                                                        })}
                                                                     </ul>
                                                                     <ComentariosVenta
                                                                         venta={venta}
