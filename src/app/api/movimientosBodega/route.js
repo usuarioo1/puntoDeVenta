@@ -14,9 +14,11 @@ export async function GET(request) {
         const tipo = searchParams.get('tipo');
         const desde = searchParams.get('desde');
         const paraTienda = searchParams.get('paraTienda');
+        const cliente = searchParams.get('cliente');
         if (tipo) url.searchParams.set('tipo', tipo);
         if (desde) url.searchParams.set('desde', desde);
         if (paraTienda) url.searchParams.set('paraTienda', paraTienda);
+        if (cliente) url.searchParams.set('cliente', cliente);
 
         const res = await fetch(url.toString(), {
             headers: {

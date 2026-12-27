@@ -90,6 +90,11 @@ export default function Header() {
                                     Productos a Tienda
                                 </button>
                             </Link>
+                            <Link href="/clientes">
+                                <button className="bg-sky-500/20 backdrop-blur-md border border-sky-400/30 text-sky-800 px-3 py-1.5 rounded-lg hover:bg-sky-500/40 shadow-sm transition-all duration-300 font-medium">
+                                    Clientes
+                                </button>
+                            </Link>
                             <Link href="/cargaimagenes">
                                 <button className="bg-indigo-500/20 backdrop-blur-md border border-indigo-400/30 text-indigo-800 px-3 py-1.5 rounded-lg hover:bg-indigo-500/40 shadow-sm transition-all duration-300 font-medium">
                                     Imágenes

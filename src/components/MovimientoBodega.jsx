@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import jsPDF from 'jspdf';
 import axios from 'axios';
 import JsBarcode from 'jsbarcode';
@@ -85,6 +86,10 @@ function MovimientoBodegaContent({ modo }) {
     const [errorGeneral, setErrorGeneral] = useState("");
     const [tituloPDF, setTituloPDF] = useState(""); // Nuevo estado para el título del PDF
     const [paraTienda, setParaTienda] = useState(false);
+    const [clientes, setClientes] = useState([]);
+    const [cargandoClientes, setCargandoClientes] = useState(false);
+    const [clienteId, setClienteId] = useState("");
+    const destinoAutoRef = useRef("");
     const inputRef = useRef(null);
     const ultimaBusquedaRef = useRef({ codigo: '', ts: 0 });
     const [codigoFlash, setCodigoFlash] = useState(null);
@@ -109,17 +114,41 @@ function MovimientoBodegaContent({ modo }) {
         setCodigoManual("");
         setTituloPDF("");
         setParaTienda(false);
+        setClienteId("");
+        destinoAutoRef.current = "";
         if (inputRef.current) {
             inputRef.current.focus();
         }
     };
 
+    const handleClienteChange = (nuevoClienteId) => {
+        setClienteId(nuevoClienteId);
+
+        if (nuevoClienteId) {
+            setParaTienda(false);
+            const clienteSeleccionado = clientes.find((c) => c._id === nuevoClienteId);
+            const nombreCliente = clienteSeleccionado?.nombre?.trim() || "";
+            if (nombreCliente && (!tituloPDF.trim() || tituloPDF.trim() === destinoAutoRef.current)) {
+                setTituloPDF(nombreCliente);
+                destinoAutoRef.current = nombreCliente;
+            }
+        } else if (tituloPDF.trim() === destinoAutoRef.current) {
+            setTituloPDF("");
+            destinoAutoRef.current = "";
+        }
+    };
+
     const handleToggleParaTienda = (checked) => {
         setParaTienda(checked);
-        if (checked && !tituloPDF.trim()) {
-            setTituloPDF("Tienda");
-        } else if (!checked && tituloPDF.trim() === "Tienda") {
+        if (checked) {
+            setClienteId("");
+            if (!tituloPDF.trim() || tituloPDF.trim() === destinoAutoRef.current) {
+                setTituloPDF("Tienda");
+                destinoAutoRef.current = "Tienda";
+            }
+        } else if (tituloPDF.trim() === "Tienda" || tituloPDF.trim() === destinoAutoRef.current) {
             setTituloPDF("");
+            destinoAutoRef.current = "";
         }
     };
 
@@ -135,6 +164,31 @@ function MovimientoBodegaContent({ modo }) {
             inputRef.current.focus();
         }
     }, []);
+
+    // Cargar clientes disponibles cuando estamos en modo traslado
+    useEffect(() => {
+        if (config.esAbastecer) return;
+        let cancelado = false;
+
+        const cargarClientes = async () => {
+            setCargandoClientes(true);
+            try {
+                const { data } = await axios.get('/api/clientes');
+                if (!cancelado) {
+                    setClientes(Array.isArray(data) ? data : []);
+                }
+            } catch (error) {
+                console.warn('No se pudieron cargar los clientes:', error);
+            } finally {
+                if (!cancelado) setCargandoClientes(false);
+            }
+        };
+
+        cargarClientes();
+        return () => {
+            cancelado = true;
+        };
+    }, [config.esAbastecer]);
 
     const obtenerProductoPorCodigo = useCallback(async (codigo) => {
         const normalizado = normalizarCodigo(codigo);
@@ -389,6 +443,7 @@ function MovimientoBodegaContent({ modo }) {
                 tipo: modo,
                 destino: tituloPDF.trim(),
                 paraTienda: !config.esAbastecer && paraTienda,
+                cliente: !config.esAbastecer && !paraTienda && clienteId ? clienteId : null,
                 productos: productosExitosos.map((item) => ({
                     id: item.id,
                     nombre: item.nombre,
@@ -504,9 +559,45 @@ function MovimientoBodegaContent({ modo }) {
                 {config.subtitulo}
             </p>
 
-            {/* Campo para título del PDF */}
+            {/* Campo para destino / cliente */}
             <div className="mb-4 flex justify-center">
                 <div className="w-full max-w-md space-y-3">
+                    {!config.esAbastecer && (
+                        <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label
+                                    htmlFor="select-cliente-traslado"
+                                    className="block text-sm font-medium text-gray-700"
+                                >
+                                    Cliente (destino de los productos)
+                                </label>
+                                <Link
+                                    href="/clientes"
+                                    className="text-xs font-medium text-blue-600 hover:text-blue-800 underline"
+                                >
+                                    Administrar clientes
+                                </Link>
+                            </div>
+                            <select
+                                id="select-cliente-traslado"
+                                value={clienteId}
+                                onChange={(e) => handleClienteChange(e.target.value)}
+                                disabled={cargandoClientes}
+                                className="w-full p-3 border border-gray-300 bg-white rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500"
+                            >
+                                <option value="">
+                                    {cargandoClientes
+                                        ? 'Cargando clientes...'
+                                        : '-- Sin cliente (destino manual) --'}
+                                </option>
+                                {clientes.map((c) => (
+                                    <option key={c._id} value={c._id}>
+                                        {c.nombre}{c.rut ? ` (${c.rut})` : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <div>
                         <label className="block text-sm font-medium text-gray-700 mb-2">
                             Título del PDF (Destino de los productos)

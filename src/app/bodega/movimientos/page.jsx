@@ -186,6 +186,8 @@ function MovimientosListadoContent() {
 
         if (filtroTipo === 'para_tienda') {
             filtrados = filtrados.filter((m) => m.tipo === 'traslado' && Boolean(m.paraTienda));
+        } else if (filtroTipo === 'con_cliente') {
+            filtrados = filtrados.filter((m) => m.tipo === 'traslado' && Boolean(m.cliente || m.clienteNombre));
         } else if (filtroTipo !== 'todos') {
             filtrados = filtrados.filter((m) => m.tipo === filtroTipo);
         }
@@ -219,12 +221,20 @@ function MovimientosListadoContent() {
         <div className="container mx-auto p-4">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h1 className="text-2xl font-bold">Historial de Movimientos de Bodega</h1>
-                <Link
-                    href="/bodega/productos-tienda"
-                    className="px-3 py-2 bg-teal-600 text-white rounded text-sm font-medium hover:bg-teal-700 transition"
-                >
-                    Ver Productos a Tienda
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                    <Link
+                        href="/clientes"
+                        className="px-3 py-2 bg-sky-600 text-white rounded text-sm font-medium hover:bg-sky-700 transition"
+                    >
+                        Ver Clientes
+                    </Link>
+                    <Link
+                        href="/bodega/productos-tienda"
+                        className="px-3 py-2 bg-teal-600 text-white rounded text-sm font-medium hover:bg-teal-700 transition"
+                    >
+                        Ver Productos a Tienda
+                    </Link>
+                </div>
             </div>
 
             {errorAccion && (
@@ -250,6 +260,7 @@ function MovimientosListadoContent() {
                     <option value="todos">Todos los tipos</option>
                     <option value="traslado">Traslado</option>
                     <option value="para_tienda">Traslado (Para tienda)</option>
+                    <option value="con_cliente">Traslado (Con cliente)</option>
                     <option value="abastecer">Abastecer Tienda</option>
                 </select>
                 <select
@@ -301,6 +312,14 @@ function MovimientosListadoContent() {
                                                 <span className="text-xs px-2 py-1 rounded whitespace-nowrap bg-teal-100 text-teal-800 font-medium">
                                                     Para tienda
                                                 </span>
+                                            )}
+                                            {movimiento.tipo === 'traslado' && movimiento.clienteNombre && (
+                                                <Link
+                                                    href={movimiento.cliente ? `/clientes?cliente=${movimiento.cliente}` : '/clientes'}
+                                                    className="text-xs px-2 py-1 rounded whitespace-nowrap bg-sky-100 text-sky-800 font-medium hover:bg-sky-200 transition"
+                                                >
+                                                    Cliente: {movimiento.clienteNombre}
+                                                </Link>
                                             )}
                                         </div>
                                     </td>
