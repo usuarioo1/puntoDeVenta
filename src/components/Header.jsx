@@ -100,6 +100,11 @@ export default function Header() {
                                     Imágenes
                                 </button>
                             </Link>
+                            <Link href="/dashboard">
+                                <button className="bg-slate-600/20 backdrop-blur-md border border-slate-400/30 text-slate-800 px-3 py-1.5 rounded-lg hover:bg-slate-600/40 shadow-sm transition-all duration-300 font-medium">
+                                    Dashboard Web
+                                </button>
+                            </Link>
                             <Link href="/usuarios">
                                 <button className="bg-pink-500/20 backdrop-blur-md border border-pink-400/30 text-pink-800 px-3 py-1.5 rounded-lg hover:bg-pink-500/40 shadow-sm transition-all duration-300 font-medium">
                                     Usuarios

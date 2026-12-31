@@ -53,11 +53,18 @@ export default function HomePage() {
                 )}
 
                 {isAdmin && (
-                    <Link href="/cargaimagenes">
-                        <button className="w-full text-lg bg-purple-600 text-white py-2 px-4 rounded-lg shadow-md hover:bg-purple-700 transition duration-300">
-                            Carga masiva de imágenes
-                        </button>
-                    </Link>
+                    <>
+                        <Link href="/dashboard">
+                            <button className="w-full text-2xl bg-slate-800 text-white py-3 px-4 rounded-lg shadow-md hover:bg-slate-900 transition duration-300">
+                                Dashboard Web
+                            </button>
+                        </Link>
+                        <Link href="/cargaimagenes">
+                            <button className="w-full text-lg bg-purple-600 text-white py-2 px-4 rounded-lg shadow-md hover:bg-purple-700 transition duration-300">
+                                Carga masiva de imágenes
+                            </button>
+                        </Link>
+                    </>
                 )}
 
                 <button
